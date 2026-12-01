@@ -114,6 +114,11 @@ Agents will never be able to run `sudo` commands in this environment. If a task 
 
 Always require the user to run those commands instead of retrying `sudo`; do not claim a sudo-backed live change was applied until the user shares the result.
 
+When giving the user commands that reference files in this repository, use
+absolute paths so they run independently of the user's current directory. This
+is required for all `sudo` instructions; do not provide `sudo ./scripts/...`
+commands in handoff text.
+
 ## Local CI Verification
 
 Run before every push:

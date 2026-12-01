@@ -33,7 +33,7 @@ plantuml -tpng -tsvg docs/diagrams/repo-architecture.puml
    - `change()` selects an explicit or random group and applies default waits of 10 seconds for `fast` and 30 seconds for `full`.
    - `watch_nordvpn_wireguard()` detects NordVPN/NordLynx state changes, starts configured WireGuard interfaces that are down, filters discovered interfaces to config-owned non-`nordlynx` devices before endpoint mutation, and repairs their WireGuard routing.
    - `list_groups()` and `pick_group()` expose the built-in country pools.
-   - `src/nordility/web.py` serves privileged actions only through a protected Unix socket for private Caddy/mTLS access; TCP is status-only.
+   - `src/nordility/web.py` serves privileged actions only through a protected Unix socket for private Caddy/mTLS access; TCP is status-only. Its status payload normalizes approximate public-egress coordinates for the geographic network graph, while browser device coordinates stay client-side and require an explicit permission click.
 4. Backend Execution Layer (`src/nordility/client.py`)
    - The `windows` backend launches `NordVPN.exe` via `subprocess.Popen`.
    - The `cli` backend runs the `nordvpn` terminal CLI via `subprocess.run`.
@@ -81,6 +81,8 @@ plantuml -tpng -tsvg docs/diagrams/repo-architecture.puml
 -> systemd creates `/run/nordility`; Nordility binds `web.sock` as `root:caddy` mode `0660`
 -> wiring-harness Caddy exposes `https://nordility.clockwork.internal`
 -> exact HTTPS Origin/Host and JSON checks authorize Caddy-forwarded browser actions
+-> read-only status resolves approximate public egress metadata for the map
+-> an optional browser permission adds the device point client-side without sending it to Nordility
 -> `NordVPNClient` runs the requested CLI command
 -> WireGuard repair runs after each action
 
@@ -110,6 +112,7 @@ Each helper:
 - The routing protocol `196` tag is Nordility's rule-ownership boundary;
   verification and rollback reject or preserve rules with any other protocol.
 - Privileged web actions must use the protected Unix socket and exact Origin/Host checks; TCP listeners remain status-only.
+- The network map may expose approximate public egress metadata, but browser device coordinates must remain client-side and must never be requested without an explicit user action.
 - Root services execute the explicit root-owned `/opt/nordility` staging allowlist, never a user-writable checkout.
 - Installed root services require the Nord client to be authenticated
   separately and do not opt into the unstaged auto-pass/KeePass flow.

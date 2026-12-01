@@ -47,6 +47,37 @@ _PUBLIC_INFO_TTL = 60.0
 _PUBLIC_INFO_URL = "https://ipinfo.io/json"
 
 
+def _coordinate(value: object, *, minimum: float, maximum: float) -> float | None:
+    try:
+        coordinate = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return coordinate if minimum <= coordinate <= maximum else None
+
+
+def _public_location(data: dict[str, Any]) -> dict[str, Any]:
+    """Normalize the subset of IP metadata safe and useful for the map."""
+    latitude = _coordinate(data.get("latitude", data.get("lat")), minimum=-90, maximum=90)
+    longitude = _coordinate(data.get("longitude", data.get("lon")), minimum=-180, maximum=180)
+    if (latitude is None or longitude is None) and isinstance(data.get("loc"), str):
+        parts = data["loc"].split(",")
+        if len(parts) == 2:
+            latitude = _coordinate(parts[0], minimum=-90, maximum=90)
+            longitude = _coordinate(parts[1], minimum=-180, maximum=180)
+    return {
+        key: value
+        for key, value in {
+            "ip": str(data.get("ip") or data.get("query") or "").strip(),
+            "city": str(data.get("city") or "").strip(),
+            "region": str(data.get("region") or data.get("regionName") or "").strip(),
+            "country": str(data.get("country") or data.get("country_name") or "").strip(),
+            "latitude": latitude,
+            "longitude": longitude,
+        }.items()
+        if value not in (None, "")
+    }
+
+
 PORTFOLIO_PREFIX = "/portfolio/"
 PORTFOLIO_ASSETS = {
     f"{PORTFOLIO_PREFIX}theme.css": (THEME_CSS, "text/css; charset=utf-8"),
@@ -206,6 +237,59 @@ INDEX_HTML = """<!doctype html>
     .network-path[data-connected="true"] .network-node:nth-child(4) div {
       color: var(--ok);
     }
+    .map-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .map-heading h2 { margin: 0; }
+    .map-heading button { width: auto; min-height: 36px; padding: 0 12px; }
+    .network-map {
+      display: block;
+      width: 100%;
+      aspect-ratio: 2 / 1;
+      min-height: 220px;
+      max-height: 360px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--bg) 86%, var(--primary));
+      overflow: hidden;
+    }
+    .map-grid { stroke: var(--line); stroke-width: 1; opacity: .45; }
+    .map-land {
+      fill: color-mix(in srgb, var(--muted) 72%, var(--panel));
+      stroke: var(--line);
+      stroke-width: 1.5;
+    }
+    .map-route {
+      fill: none;
+      stroke: var(--primary);
+      stroke-width: 4;
+      stroke-linecap: round;
+      stroke-dasharray: 10 8;
+    }
+    .map-node { stroke: var(--panel); stroke-width: 4; }
+    .map-node-source { fill: var(--primary); }
+    .map-node-exit { fill: var(--ok); }
+    .map-label {
+      fill: var(--text);
+      paint-order: stroke;
+      stroke: var(--panel);
+      stroke-width: 5px;
+      stroke-linejoin: round;
+      font-size: 18px;
+      font-weight: 650;
+    }
+    .map-route-label {
+      fill: var(--muted);
+      paint-order: stroke;
+      stroke: var(--panel);
+      stroke-width: 5px;
+      font-size: 15px;
+    }
+    .map-note { margin: 8px 0 0; color: var(--muted); font-size: .82rem; }
     .controls {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -267,6 +351,10 @@ INDEX_HTML = """<!doctype html>
         transform: translate(50%, 50%);
       }
       .row { flex-direction: column; }
+      .map-heading { align-items: stretch; flex-direction: column; }
+      .map-heading button { width: 100%; }
+      .network-map { min-height: 180px; }
+      .map-label, .map-route-label { display: none; }
     }
   </style>
   <script src="/portfolio/chrome.js" defer></script>
@@ -322,15 +410,39 @@ INDEX_HTML = """<!doctype html>
     </section>
 
     <section>
+      <div class="map-heading">
+        <h2>Network map</h2>
+        <button id="locate-device" type="button">Locate this device</button>
+      </div>
+      <svg class="network-map" id="network-map" viewBox="0 0 1000 500" role="img"
+        aria-labelledby="network-map-title network-map-description">
+        <title id="network-map-title">Geographic network path</title>
+        <desc id="network-map-description">Approximate public egress location. Device location is added only after permission.</desc>
+        <g aria-hidden="true">
+          <path class="map-grid" d="M0 125H1000M0 250H1000M0 375H1000M250 0V500M500 0V500M750 0V500" />
+          <path class="map-land" d="M25 112 L85 72 167 62 224 89 262 132 231 174 190 184 164 223 123 230 92 194 48 181 Z" />
+          <path class="map-land" d="M211 245 L264 259 292 303 279 370 244 449 214 418 202 350 177 291 Z" />
+          <path class="map-land" d="M467 94 L523 73 583 91 612 119 669 113 728 84 822 94 914 139 953 184 908 213 836 203 789 231 724 211 680 173 630 178 604 217 551 209 529 168 482 151 Z" />
+          <path class="map-land" d="M492 205 L554 195 610 230 635 296 601 385 552 440 511 398 489 325 458 266 Z" />
+          <path class="map-land" d="M824 332 L887 318 944 345 936 399 875 421 826 388 Z" />
+          <path class="map-land" d="M404 55 L446 37 485 56 470 87 426 91 Z" />
+        </g>
+        <g id="map-route-layer" aria-hidden="true"></g>
+        <g id="map-node-layer" aria-hidden="true"></g>
+      </svg>
+      <p class="map-note" id="map-note">Loading approximate public egress location…</p>
+    </section>
+
+    <section>
       <h2>Controls</h2>
       <div class="controls">
-        <button class="primary" id="connect" type="button">Power On</button>
-        <button class="danger" id="disconnect" type="button">Power Off</button>
-        <button id="rotate-fast" type="button">Rotate Fast</button>
-        <button id="rotate-full" type="button">Rotate Full</button>
+        <button class="primary action-button" id="connect" type="button">Power On</button>
+        <button class="danger action-button" id="disconnect" type="button">Power Off</button>
+        <button class="action-button" id="rotate-fast" type="button">Rotate Fast</button>
+        <button class="action-button" id="rotate-full" type="button">Rotate Full</button>
         <div class="full row">
           <select id="group"></select>
-          <button id="connect-group" type="button">Connect</button>
+          <button class="action-button" id="connect-group" type="button">Connect</button>
         </div>
       </div>
       <p class="message" id="message"></p>
@@ -346,10 +458,11 @@ INDEX_HTML = """<!doctype html>
     const $ = (id) => document.getElementById(id);
     let busy = false;
     let actionsEnabled = false;
+    let deviceLocation = null;
 
     function setBusy(value) {
       busy = value;
-      for (const button of document.querySelectorAll("button")) {
+      for (const button of document.querySelectorAll(".action-button")) {
         button.disabled = value || !actionsEnabled;
       }
       $("message").textContent = value ? "Working..." : $("message").textContent;
@@ -363,11 +476,80 @@ INDEX_HTML = """<!doctype html>
       return "";
     }
 
+    function projectLocation(location) {
+      if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude)) return null;
+      return {
+        x: (location.longitude + 180) / 360 * 1000,
+        y: (90 - location.latitude) / 180 * 500
+      };
+    }
+
+    function svgElement(name, attributes, text) {
+      const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+      for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+      if (text) element.textContent = text;
+      return element;
+    }
+
+    function locationLabel(location, fallback) {
+      return [location.city, location.region, location.country].filter(Boolean).join(", ") || fallback;
+    }
+
+    function drawNode(layer, point, className, label, anchor, labelOffsetY) {
+      layer.appendChild(svgElement("circle", {cx: point.x, cy: point.y, r: 10, class: "map-node " + className}));
+      const x = anchor === "end" ? point.x - 16 : point.x + 16;
+      layer.appendChild(svgElement("text", {x, y: point.y + labelOffsetY, class: "map-label", "text-anchor": anchor}, label));
+    }
+
+    function drawRoute(layer, start, end) {
+      let endX = end.x;
+      if (Math.abs(end.x - start.x) > 500) endX += end.x < start.x ? 1000 : -1000;
+      const bend = Math.min(70, Math.abs(endX - start.x) * .16);
+      const middleX = (start.x + endX) / 2;
+      const middleY = Math.max(22, (start.y + end.y) / 2 - bend);
+      const path = `M ${start.x} ${start.y} Q ${middleX} ${middleY} ${endX} ${end.y}`;
+      layer.appendChild(svgElement("path", {d: path, class: "map-route"}));
+      if (endX !== end.x) {
+        const shift = endX > 1000 ? -1000 : 1000;
+        layer.appendChild(svgElement("path", {d: `M ${start.x + shift} ${start.y} Q ${middleX + shift} ${middleY} ${endX + shift} ${end.y}`, class: "map-route"}));
+      }
+      if (Math.hypot(endX - start.x, end.y - start.y) > 150) {
+        layer.appendChild(svgElement("text", {
+          x: ((middleX % 1000) + 1000) % 1000,
+          y: middleY - 10,
+          class: "map-route-label",
+          "text-anchor": "middle"
+        }, "WireGuard → Nordility → " + (window.currentlyConnected ? "NordVPN" : "direct egress")));
+      }
+    }
+
+    function renderMap(egress) {
+      const routeLayer = $("map-route-layer");
+      const nodeLayer = $("map-node-layer");
+      routeLayer.replaceChildren();
+      nodeLayer.replaceChildren();
+      const exitPoint = projectLocation(egress);
+      const sourcePoint = projectLocation(deviceLocation);
+      if (!exitPoint) {
+        $("map-note").textContent = "Public egress location is unavailable; the logical traffic path remains above.";
+        return;
+      }
+      if (sourcePoint) drawRoute(routeLayer, sourcePoint, exitPoint);
+      const nodesAreClose = sourcePoint && Math.hypot(exitPoint.x - sourcePoint.x, exitPoint.y - sourcePoint.y) < 90;
+      if (sourcePoint) drawNode(nodeLayer, sourcePoint, "map-node-source", "This device", sourcePoint.x > 820 ? "end" : "start", -16);
+      drawNode(nodeLayer, exitPoint, "map-node-exit", window.currentlyConnected ? "VPN exit" : "Public egress", exitPoint.x > 820 ? "end" : "start", nodesAreClose ? 34 : -16);
+      const exitLabel = locationLabel(egress, "approximate location");
+      $("map-note").textContent = sourcePoint
+        ? `This device → ${exitLabel}. Locations are approximate; traffic contents are not inspected.`
+        : `${window.currentlyConnected ? "VPN exit" : "Public egress"}: ${exitLabel}. Choose “Locate this device” to draw the full route.`;
+    }
+
     function renderStatus(data) {
       actionsEnabled = data.actions_enabled === true;
       const lines = (data.nordvpn_status || "").split("\\n").map((line) => line.trim()).filter(Boolean);
       const state = statusValue(lines, "Status") || "Unknown";
       const connected = state.toLowerCase().startsWith("connected");
+      window.currentlyConnected = connected;
       const server = statusValue(lines, "Hostname") || statusValue(lines, "Server");
       const country = statusValue(lines, "Country") || data.public_country || "";
       const ip = statusValue(lines, "IP") || data.public_ip || "";
@@ -383,6 +565,7 @@ INDEX_HTML = """<!doctype html>
       $("path-exit").textContent = connected ? (server || "VPN exit server") : "Local network";
       $("path-country").textContent = connected ? (country || "Location unavailable") : "Internet service provider";
       $("path-ip").textContent = ip ? "Public IP: " + ip : "Public IP unavailable";
+      renderMap(data.egress_location || null);
       $("details").textContent = data.details || data.nordvpn_status || "--";
       $("updated").textContent = new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
 
@@ -491,6 +674,21 @@ INDEX_HTML = """<!doctype html>
     $("rotate-fast").addEventListener("click", () => action({action: "rotate", speed: "fast"}));
     $("rotate-full").addEventListener("click", () => action({action: "rotate", speed: "full"}));
     $("connect-group").addEventListener("click", () => action({action: "connect", group: $("group").value}));
+    $("locate-device").addEventListener("click", () => {
+      if (!navigator.geolocation) {
+        $("map-note").textContent = "This browser does not provide device location.";
+        return;
+      }
+      $("map-note").textContent = "Waiting for device location permission…";
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          deviceLocation = {latitude: position.coords.latitude, longitude: position.coords.longitude};
+          refresh().catch((error) => { $("map-note").textContent = error.message; });
+        },
+        (error) => { $("map-note").textContent = "Device location was not available: " + error.message; },
+        {enableHighAccuracy: false, maximumAge: 300000, timeout: 10000}
+      );
+    });
 
     refresh().catch((error) => { $("message").textContent = error.message; messageIsError = true; });
     setInterval(() => { if (!busy) refresh().catch(() => {}); }, 8000);
@@ -556,10 +754,10 @@ class NordilityWebController:
         self._keepass_profile = keepass_profile
         self._lock = threading.Lock()
         self._public_info_lock = threading.Lock()
-        self._public_info_cache: dict[str, str] = {}
+        self._public_info_cache: dict[str, Any] = {}
         self._public_info_fetched_at: float = float("-inf")
 
-    def _fetch_public_info(self) -> dict[str, str]:
+    def _fetch_public_info(self) -> dict[str, Any]:
         with self._public_info_lock:
             now = time.monotonic()
             if (now - self._public_info_fetched_at) < _PUBLIC_INFO_TTL:
@@ -570,10 +768,7 @@ class NordilityWebController:
                 )
                 with urllib.request.urlopen(req, timeout=5) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
-                result: dict[str, str] = {
-                    "ip": data.get("ip", ""),
-                    "country": data.get("country", ""),
-                }
+                result = _public_location(data)
             except (urllib.error.URLError, OSError, ValueError):
                 LOGGER.debug("Public IP lookup failed", exc_info=True)
                 result = {}
@@ -601,11 +796,12 @@ class NordilityWebController:
             "details": details,
             "groups": {speed: list(groups) for speed, groups in GROUPS_BY_SPEED.items()},
         }
-        if "disconnected" in nordvpn_status.lower():
-            public = self._fetch_public_info()
-            if public:
-                out["public_ip"] = public.get("ip", "")
-                out["public_country"] = public.get("country", "")
+        public = self._fetch_public_info()
+        if public:
+            out["egress_location"] = public
+        if "disconnected" in nordvpn_status.lower() and public:
+            out["public_ip"] = public.get("ip", "")
+            out["public_country"] = public.get("country", "")
         return out
 
     def _active_wireguard_interfaces(self) -> list[str]:

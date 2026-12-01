@@ -255,6 +255,15 @@ or KeePass options: authenticate the official NordVPN client separately before
 starting them. After each VPN action the web service runs the same WireGuard
 repair path used by the watcher so `wg0` remains available for phone access.
 
+The status page also includes a geographic network graph. Nordility plots the
+approximate public egress returned by its existing IP metadata lookup; while
+connected, that point is the NordVPN exit. The browser's own position is never
+requested automatically. Choosing **Locate this device** invokes the browser's
+location permission prompt and, when granted, draws the device → WireGuard →
+Nordility host → NordVPN/direct-egress route. Coordinates remain in the page
+and are not posted back to Nordility. The text traffic path remains available
+when either location is unavailable.
+
 All three systemd installers stage an explicit Python-module allowlist at
 `/opt/nordility` with root ownership and non-writable modes. Root services never
 execute Python from the user-writable Git checkout.
