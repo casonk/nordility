@@ -36,6 +36,8 @@ package "Configuration + Core Client" as CORE_PANEL #F5F5F5 {
 
   rectangle "Web Control\nsrc/nordility/web.py\n- root:caddy Unix socket for actions\n- TCP is status-only\n- exact HTTPS Origin/Host + JSON\n- power / rotate / group select" as WEB #D5E8D4
 
+  rectangle "Geographic Network Graph\n- normalize public egress coordinates\n- connected egress is the VPN exit\n- browser location requires a click\n- device coordinates stay client-side\n- SVG map + text fallback" as MAP #D5E8D4
+
   rectangle "Group Pools\nFAST_GROUPS / FULL_GROUPS\n- underscore-separated names\n- fast/full selection" as GROUPS #D5E8D4
 
   rectangle "Result + Errors\nCommandResult\nConfigurationError\nCommandExecutionError\nNordilityError" as RESULT #D5E8D4
@@ -67,6 +69,7 @@ CLIENT --> TOKEN : login token over private stdin
 TOKEN --> CLIBACK : nordvpn login --token\nno positional credential
 WATCH --> CLIBACK : backend=cli
 WEB --> CLIBACK : backend=cli
+WEB --> MAP : read-only status metadata
 WIN --> RESULT : launch result or error
 CLIBACK --> RESULT : completed process or error
 RESULT --> CLI : print message / exit status
@@ -74,6 +77,7 @@ TESTS ..> CLIENT : inject fakes
 TESTS ..> TOKEN : PTY + Podman race tests
 TESTS ..> WATCH
 TESTS ..> WEB
+TESTS ..> MAP
 TESTS ..> CONFIG
 TESTS ..> GROUPS
 
@@ -82,6 +86,7 @@ legend right
   CLI: argparse -> NordVPNClient -> backend command -> message/exit code
   Watcher: argparse/systemd -> watch-wireguard -> WireGuard route repair
   Web: Safari -> Caddy/mTLS -> Unix socket -> NordVPNClient -> WireGuard repair
+  Map: status egress metadata + optional browser-only device location -> geographic route
   Python API: helper -> NordVPNClient -> CommandResult or legacy status string
 
   == Key Commands ==

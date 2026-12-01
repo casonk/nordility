@@ -11,7 +11,7 @@
         <mxCell id="config" value="Configuration&#10;• resolve_executable()&#10;• resolve_backend()&#10;• env var overrides" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFF2CC;strokeColor=#1B4F72;fontColor=#111827;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="300" y="40" width="220" height="180" as="geometry" />
         </mxCell>
-        <mxCell id="client" value="Core Client&#10;• NordVPNClient&#10;• connect/disconnect/change&#10;• no-echo PTY token broker; no token argv/env&#10;• watcher filters config-owned WireGuard interfaces&#10;• nordlynx mutation denied&#10;• protocol-196 rule ownership&#10;• Unix-socket actions; TCP status-only" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#D5E8D4;strokeColor=#1B4F72;fontColor=#111827;fontSize=12;" vertex="1" parent="1">
+        <mxCell id="client" value="Core Client&#10;• NordVPNClient&#10;• connect/disconnect/change&#10;• no-echo PTY token broker; no token argv/env&#10;• watcher filters config-owned WireGuard interfaces&#10;• nordlynx mutation denied&#10;• protocol-196 rule ownership&#10;• Unix-socket actions; TCP status-only&#10;• geographic egress graph; browser location stays client-side" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#D5E8D4;strokeColor=#1B4F72;fontColor=#111827;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="560" y="40" width="240" height="210" as="geometry" />
         </mxCell>
         <mxCell id="backend" value="Execution Backends&#10;• Windows: NordVPN.exe flags&#10;• CLI: nordvpn verbs + underscore → space&#10;• allowlisted wg peer/fwmark commands&#10;• exact ip rule add/check" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFE6CC;strokeColor=#1B4F72;fontColor=#111827;fontSize=12;" vertex="1" parent="1">

@@ -233,6 +233,18 @@ class HandlerTests(unittest.TestCase):
                 self.assertEqual(response.getheader("X-Content-Type-Options"), "nosniff")
                 self.assertEqual(response.getheader("X-Frame-Options"), "DENY")
 
+    def test_index_contains_the_geographic_graph_and_opt_in_location_control(self) -> None:
+        response, body = self.call("GET", "/")
+        page = body.decode()
+
+        self.assertEqual(response.status, 200)
+        self.assertIn('id="network-map"', page)
+        self.assertIn('id="map-route-layer"', page)
+        self.assertIn('id="locate-device"', page)
+        self.assertIn("navigator.geolocation.getCurrentPosition", page)
+        self.assertIn("data.egress_location", page)
+        self.assertIn('class="primary action-button"', page)
+
     def test_csp_allows_only_self_or_the_trusted_origin_asset_path(self) -> None:
         response, _ = self.call("GET", "/")
         csp = response.getheader("Content-Security-Policy")

@@ -175,7 +175,15 @@ class NordilityWebControllerTests(unittest.TestCase):
 
     def test_disconnected_status_includes_public_ip(self) -> None:
         controller = self._make_disconnected_controller()
-        payload = json.dumps({"ip": "1.2.3.4", "country": "US"}).encode()
+        payload = json.dumps(
+            {
+                "ip": "1.2.3.4",
+                "country": "US",
+                "city": "Detroit",
+                "region": "Michigan",
+                "loc": "42.3314,-83.0458",
+            }
+        ).encode()
 
         with patch("urllib.request.urlopen") as mock_open:
             mock_open.return_value.__enter__ = lambda s: s
@@ -186,6 +194,17 @@ class NordilityWebControllerTests(unittest.TestCase):
 
         self.assertEqual(status["public_ip"], "1.2.3.4")
         self.assertEqual(status["public_country"], "US")
+        self.assertEqual(
+            status["egress_location"],
+            {
+                "ip": "1.2.3.4",
+                "city": "Detroit",
+                "region": "Michigan",
+                "country": "US",
+                "latitude": 42.3314,
+                "longitude": -83.0458,
+            },
+        )
 
     def test_disconnected_status_omits_public_fields_on_lookup_failure(self) -> None:
         controller = self._make_disconnected_controller()
@@ -196,7 +215,7 @@ class NordilityWebControllerTests(unittest.TestCase):
         self.assertNotIn("public_ip", status)
         self.assertNotIn("public_country", status)
 
-    def test_connected_status_does_not_call_public_ip_lookup(self) -> None:
+    def test_connected_status_maps_the_vpn_egress_without_overriding_status_fields(self) -> None:
         def runner(command, capture_output, text, check):
             if tuple(command) == ("nordvpn", "status"):
                 return CompletedProcess(
@@ -209,11 +228,29 @@ class NordilityWebControllerTests(unittest.TestCase):
 
         controller = NordilityWebController(executable="nordvpn", backend="cli", runner=runner)
 
+        payload = json.dumps({"ip": "5.6.7.8", "country": "US", "loc": "40.7128,-74.0060"}).encode()
         with patch("urllib.request.urlopen") as mock_open:
+            mock_open.return_value.__enter__ = lambda s: s
+            mock_open.return_value.__exit__ = lambda s, *a: False
+            mock_open.return_value.read = lambda: payload
             status = controller.status()
-            mock_open.assert_not_called()
 
         self.assertNotIn("public_ip", status)
+        self.assertEqual(status["egress_location"]["ip"], "5.6.7.8")
+        self.assertEqual(status["egress_location"]["latitude"], 40.7128)
+        self.assertEqual(status["egress_location"]["longitude"], -74.006)
+
+    def test_public_location_rejects_invalid_coordinates(self) -> None:
+        controller = self._make_disconnected_controller()
+        payload = json.dumps({"ip": "1.2.3.4", "loc": "999,not-a-number"}).encode()
+
+        with patch("urllib.request.urlopen") as mock_open:
+            mock_open.return_value.__enter__ = lambda s: s
+            mock_open.return_value.__exit__ = lambda s, *a: False
+            mock_open.return_value.read = lambda: payload
+            status = controller.status()
+
+        self.assertEqual(status["egress_location"], {"ip": "1.2.3.4"})
 
     def test_public_info_is_cached_within_ttl(self) -> None:
         controller = self._make_disconnected_controller()

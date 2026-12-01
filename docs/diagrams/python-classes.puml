@@ -1,4 +1,4 @@
-@startuml classes_checkout
+@startuml classes_nordility
 set namespaceSeparator none
 class "ActionOutcome" as src.nordility.web.ActionOutcome {
   repair
@@ -17,7 +17,7 @@ class "CommandResult" as src.nordility.client.CommandResult {
 class "<color:red>ConfigurationError</color>" as src.nordility.client.ConfigurationError {
 }
 class "NordVPNClient" as src.nordility.client.NordVPNClient {
-  backend : str
+  backend
   executable
   change(speed: str, group: str | None, wait_seconds: float | None, auto_login: bool, keepass_entry: str | None, keepass_profile: str | None, restore_wireguard: bool, wireguard_fwmark: int) -> CommandResult
   connect(group: str | None, wait_seconds: float, auto_login: bool, keepass_entry: str | None, keepass_profile: str | None) -> CommandResult

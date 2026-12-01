@@ -21,3 +21,5 @@ Unlike `CHATHISTORY.md`, this file should keep only reusable lessons that should
 - A loopback listener is not an authorization boundary for a privileged mutation API. Use a permissioned Unix socket for the trusted proxy and enforce browser Origin/Host/content-type checks.
 - Root systemd services must execute a fixed root-owned staged runtime, not files in a user-writable Git checkout.
 - A staged root service must not enable an optional sibling-repo feature unless that dependency is staged and secured too; default installed Nord services to a separately authenticated client instead of auto-pass login.
+- Keep geographic network views privacy-minimal: resolve only approximate public egress metadata on the server, request browser device coordinates only after an explicit click, and keep those device coordinates client-side.
+- Give user-run repository commands with absolute paths, especially across the sudo boundary; relative `./scripts/...` handoffs are not reliably runnable from the user's current directory.

@@ -1,14 +1,17 @@
-@startuml packages_checkout
+@startuml packages_nordility
 set namespaceSeparator none
 top to bottom direction
 skinparam componentStyle rectangle
 rectangle "conftest\n1 python file" as conftest
-rectangle "src.nordility\n0 child pkg, 5 modules\n6 python files\nexamples: __main__, cli, client" as src.nordility
+rectangle "scripts.vendor_portfolio_assets\n1 python file" as scripts.vendor_portfolio_assets
+rectangle "src.nordility\n0 child pkg, 6 modules\n7 python files\nexamples: __main__, cli, client" as src.nordility
 rectangle "src.nordility.__main__\n1 python file" as src.nordility.__main__
 rectangle "src.nordility.cli\n1 python file" as src.nordility.cli
 rectangle "src.nordility.client\n1 python file" as src.nordility.client
+rectangle "src.nordility.portfolio_assets\n1 python file" as src.nordility.portfolio_assets
 rectangle "src.nordility.token_login\n1 python file" as src.nordility.token_login
 rectangle "src.nordility.web\n1 python file" as src.nordility.web
 src.nordility --> src.nordility.client
 src.nordility.web --> src.nordility.client
+src.nordility.web --> src.nordility.portfolio_assets
 @enduml
