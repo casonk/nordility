@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import logging
 import os
+import re
 import socketserver
 import stat
 import subprocess
@@ -35,6 +37,7 @@ from .client import (
     _user_managed_wireguard_interfaces,
     restore_wireguard_after_nordvpn,
 )
+from .leaflet_assets import LEAFLET_CSS, LEAFLET_JS
 from .portfolio_assets import CHROME_JS, THEME_CSS, THEME_JS
 
 LOGGER = logging.getLogger("nordility.web")
@@ -45,6 +48,8 @@ DEFAULT_WEB_SOCKET_MODE = 0o660
 MAX_REQUEST_BODY_BYTES = 64 * 1024
 _PUBLIC_INFO_TTL = 60.0
 _PUBLIC_INFO_URL = "https://ipinfo.io/json"
+DEFAULT_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+DEFAULT_TILE_ATTRIBUTION = "&copy; OpenStreetMap contributors"
 
 
 def _coordinate(value: object, *, minimum: float, maximum: float) -> float | None:
@@ -83,6 +88,9 @@ PORTFOLIO_ASSETS = {
     f"{PORTFOLIO_PREFIX}theme.css": (THEME_CSS, "text/css; charset=utf-8"),
     f"{PORTFOLIO_PREFIX}theme.js": (THEME_JS, "text/javascript; charset=utf-8"),
     f"{PORTFOLIO_PREFIX}chrome.js": (CHROME_JS, "text/javascript; charset=utf-8"),
+    # Under the same prefix so the script and style policy needs no extra source.
+    f"{PORTFOLIO_PREFIX}leaflet.css": (LEAFLET_CSS, "text/css; charset=utf-8"),
+    f"{PORTFOLIO_PREFIX}leaflet.js": (LEAFLET_JS, "text/javascript; charset=utf-8"),
 }
 
 INDEX_HTML = """<!doctype html>
@@ -93,6 +101,8 @@ INDEX_HTML = """<!doctype html>
   <title>Nordility</title>
   <link rel="stylesheet" href="/portfolio/theme.css">
   <script src="/portfolio/theme.js"></script>
+  <link rel="stylesheet" href="/portfolio/leaflet.css">
+  <script src="/portfolio/leaflet.js"></script>
   <script>
     document.addEventListener("DOMContentLoaded", function () {
       fetch("/_portfolio/global", {credentials: "same-origin"})
@@ -247,48 +257,25 @@ INDEX_HTML = """<!doctype html>
     .map-heading h2 { margin: 0; }
     .map-heading button { width: auto; min-height: 36px; padding: 0 12px; }
     .network-map {
-      display: block;
-      width: 100%;
-      aspect-ratio: 2 / 1;
-      min-height: 220px;
-      max-height: 360px;
+      /* isolate keeps Leaflet's pane z-indexes below the portfolio top bar. */
+      isolation: isolate;
+      height: 360px;
       border: 1px solid var(--line);
       border-radius: 8px;
       background: color-mix(in srgb, var(--bg) 86%, var(--primary));
-      overflow: hidden;
     }
-    .map-grid { stroke: var(--line); stroke-width: 1; opacity: .45; }
-    .map-land {
-      fill: color-mix(in srgb, var(--muted) 72%, var(--panel));
-      stroke: var(--line);
-      stroke-width: 1.5;
-    }
-    .map-route {
-      fill: none;
-      stroke: var(--primary);
-      stroke-width: 4;
-      stroke-linecap: round;
-      stroke-dasharray: 10 8;
-    }
-    .map-node { stroke: var(--panel); stroke-width: 4; }
+    .map-route { stroke: var(--primary); stroke-dasharray: 8 8; }
+    .map-node { stroke: var(--panel); fill-opacity: 1; }
     .map-node-source { fill: var(--primary); }
     .map-node-exit { fill: var(--ok); }
-    .map-label {
-      fill: var(--text);
-      paint-order: stroke;
-      stroke: var(--panel);
-      stroke-width: 5px;
-      stroke-linejoin: round;
-      font-size: 18px;
+    .network-map .leaflet-tooltip {
+      background: var(--panel);
+      border-color: var(--line);
+      color: var(--text);
       font-weight: 650;
     }
-    .map-route-label {
-      fill: var(--muted);
-      paint-order: stroke;
-      stroke: var(--panel);
-      stroke-width: 5px;
-      font-size: 15px;
-    }
+    .network-map .leaflet-tooltip-top::before { border-top-color: var(--panel); }
+    .network-map .leaflet-tooltip-bottom::before { border-bottom-color: var(--panel); }
     .map-note { margin: 8px 0 0; color: var(--muted); font-size: .82rem; }
     .controls {
       display: grid;
@@ -353,8 +340,7 @@ INDEX_HTML = """<!doctype html>
       .row { flex-direction: column; }
       .map-heading { align-items: stretch; flex-direction: column; }
       .map-heading button { width: 100%; }
-      .network-map { min-height: 180px; }
-      .map-label, .map-route-label { display: none; }
+      .network-map { height: 260px; }
     }
   </style>
   <script src="/portfolio/chrome.js" defer></script>
@@ -414,22 +400,8 @@ INDEX_HTML = """<!doctype html>
         <h2>Network map</h2>
         <button id="locate-device" type="button">Locate this device</button>
       </div>
-      <svg class="network-map" id="network-map" viewBox="0 0 1000 500" role="img"
-        aria-labelledby="network-map-title network-map-description">
-        <title id="network-map-title">Geographic network path</title>
-        <desc id="network-map-description">Approximate public egress location. Device location is added only after permission.</desc>
-        <g aria-hidden="true">
-          <path class="map-grid" d="M0 125H1000M0 250H1000M0 375H1000M250 0V500M500 0V500M750 0V500" />
-          <path class="map-land" d="M25 112 L85 72 167 62 224 89 262 132 231 174 190 184 164 223 123 230 92 194 48 181 Z" />
-          <path class="map-land" d="M211 245 L264 259 292 303 279 370 244 449 214 418 202 350 177 291 Z" />
-          <path class="map-land" d="M467 94 L523 73 583 91 612 119 669 113 728 84 822 94 914 139 953 184 908 213 836 203 789 231 724 211 680 173 630 178 604 217 551 209 529 168 482 151 Z" />
-          <path class="map-land" d="M492 205 L554 195 610 230 635 296 601 385 552 440 511 398 489 325 458 266 Z" />
-          <path class="map-land" d="M824 332 L887 318 944 345 936 399 875 421 826 388 Z" />
-          <path class="map-land" d="M404 55 L446 37 485 56 470 87 426 91 Z" />
-        </g>
-        <g id="map-route-layer" aria-hidden="true"></g>
-        <g id="map-node-layer" aria-hidden="true"></g>
-      </svg>
+      <div class="network-map" id="network-map" role="region" aria-label="Geographic network path"
+        data-tile-url="__TILE_URL__" data-tile-attribution="__TILE_ATTRIBUTION__"></div>
       <p class="map-note" id="map-note">Loading approximate public egress location…</p>
     </section>
 
@@ -476,72 +448,81 @@ INDEX_HTML = """<!doctype html>
       return "";
     }
 
-    function projectLocation(location) {
-      if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude)) return null;
-      return {
-        x: (location.longitude + 180) / 360 * 1000,
-        y: (90 - location.latitude) / 180 * 500
-      };
-    }
-
-    function svgElement(name, attributes, text) {
-      const element = document.createElementNS("http://www.w3.org/2000/svg", name);
-      for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
-      if (text) element.textContent = text;
-      return element;
-    }
-
     function locationLabel(location, fallback) {
       return [location.city, location.region, location.country].filter(Boolean).join(", ") || fallback;
     }
 
-    function drawNode(layer, point, className, label, anchor, labelOffsetY) {
-      layer.appendChild(svgElement("circle", {cx: point.x, cy: point.y, r: 10, class: "map-node " + className}));
-      const x = anchor === "end" ? point.x - 16 : point.x + 16;
-      layer.appendChild(svgElement("text", {x, y: point.y + labelOffsetY, class: "map-label", "text-anchor": anchor}, label));
+    const mapElement = $("network-map");
+    let map = null;
+    let mapLayer = null;
+    let drawnMap = "";
+
+    function initMap() {
+      if (map || !window.L) return map;
+      // Both locations are approximate, so street-level zoom would only mislead.
+      map = L.map(mapElement, {maxZoom: 12, scrollWheelZoom: false, worldCopyJump: true});
+      map.setView([25, 0], 1);
+      const tileUrl = mapElement.dataset.tileUrl;
+      if (tileUrl) {
+        // OpenStreetMap refuses tile requests without a Referer; send the origin only.
+        L.tileLayer(tileUrl, {
+          attribution: mapElement.dataset.tileAttribution,
+          referrerPolicy: "origin"
+        }).addTo(map);
+      }
+      mapLayer = L.layerGroup().addTo(map);
+      return map;
     }
 
-    function drawRoute(layer, start, end) {
-      let endX = end.x;
-      if (Math.abs(end.x - start.x) > 500) endX += end.x < start.x ? 1000 : -1000;
-      const bend = Math.min(70, Math.abs(endX - start.x) * .16);
-      const middleX = (start.x + endX) / 2;
-      const middleY = Math.max(22, (start.y + end.y) / 2 - bend);
-      const path = `M ${start.x} ${start.y} Q ${middleX} ${middleY} ${endX} ${end.y}`;
-      layer.appendChild(svgElement("path", {d: path, class: "map-route"}));
-      if (endX !== end.x) {
-        const shift = endX > 1000 ? -1000 : 1000;
-        layer.appendChild(svgElement("path", {d: `M ${start.x + shift} ${start.y} Q ${middleX + shift} ${middleY} ${endX + shift} ${end.y}`, class: "map-route"}));
-      }
-      if (Math.hypot(endX - start.x, end.y - start.y) > 150) {
-        layer.appendChild(svgElement("text", {
-          x: ((middleX % 1000) + 1000) % 1000,
-          y: middleY - 10,
-          class: "map-route-label",
-          "text-anchor": "middle"
-        }, "WireGuard → Nordility → " + (window.currentlyConnected ? "NordVPN" : "direct egress")));
-      }
+    function mapPoint(location) {
+      if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude)) return null;
+      return [location.latitude, location.longitude];
+    }
+
+    function drawNode(point, className, label, direction) {
+      L.circleMarker(point, {radius: 8, weight: 3, className: "map-node " + className})
+        .bindTooltip(label, {permanent: true, direction, offset: [0, direction === "top" ? -8 : 8]})
+        .addTo(mapLayer);
     }
 
     function renderMap(egress) {
-      const routeLayer = $("map-route-layer");
-      const nodeLayer = $("map-node-layer");
-      routeLayer.replaceChildren();
-      nodeLayer.replaceChildren();
-      const exitPoint = projectLocation(egress);
-      const sourcePoint = projectLocation(deviceLocation);
+      if (!initMap()) {
+        $("map-note").textContent = "The map could not be loaded; the logical traffic path remains above.";
+        return;
+      }
+      const exitPoint = mapPoint(egress);
+      const sourcePoint = mapPoint(deviceLocation);
+      const exitName = window.currentlyConnected ? "VPN exit" : "Public egress";
+
+      // Redraw only on change, so the 8s status poll does not undo the user's pan and zoom.
+      const key = JSON.stringify([exitPoint, sourcePoint, exitName]);
+      if (key !== drawnMap) {
+        drawnMap = key;
+        mapLayer.clearLayers();
+        if (exitPoint) {
+          if (sourcePoint) {
+            // Take the short way around the antimeridian.
+            if (sourcePoint[1] - exitPoint[1] > 180) sourcePoint[1] -= 360;
+            if (exitPoint[1] - sourcePoint[1] > 180) sourcePoint[1] += 360;
+            L.polyline([sourcePoint, exitPoint], {weight: 3, className: "map-route"}).addTo(mapLayer);
+            drawNode(sourcePoint, "map-node-source", "This device", "bottom");
+            map.fitBounds([sourcePoint, exitPoint], {padding: [48, 48], maxZoom: 8});
+          } else {
+            map.setView(exitPoint, 5);
+          }
+          drawNode(exitPoint, "map-node-exit", exitName, "top");
+        }
+      }
+
       if (!exitPoint) {
         $("map-note").textContent = "Public egress location is unavailable; the logical traffic path remains above.";
         return;
       }
-      if (sourcePoint) drawRoute(routeLayer, sourcePoint, exitPoint);
-      const nodesAreClose = sourcePoint && Math.hypot(exitPoint.x - sourcePoint.x, exitPoint.y - sourcePoint.y) < 90;
-      if (sourcePoint) drawNode(nodeLayer, sourcePoint, "map-node-source", "This device", sourcePoint.x > 820 ? "end" : "start", -16);
-      drawNode(nodeLayer, exitPoint, "map-node-exit", window.currentlyConnected ? "VPN exit" : "Public egress", exitPoint.x > 820 ? "end" : "start", nodesAreClose ? 34 : -16);
       const exitLabel = locationLabel(egress, "approximate location");
+      const route = "WireGuard → Nordility → " + (window.currentlyConnected ? "NordVPN" : "direct egress");
       $("map-note").textContent = sourcePoint
-        ? `This device → ${exitLabel}. Locations are approximate; traffic contents are not inspected.`
-        : `${window.currentlyConnected ? "VPN exit" : "Public egress"}: ${exitLabel}. Choose “Locate this device” to draw the full route.`;
+        ? `This device → ${route} → ${exitLabel}. Locations are approximate; traffic contents are not inspected.`
+        : `${exitName}: ${exitLabel}. Choose “Locate this device” to draw the full route.`;
     }
 
     function renderStatus(data) {
@@ -880,12 +861,40 @@ def _json_bytes(data: dict[str, Any]) -> bytes:
     return json.dumps(data, sort_keys=True).encode("utf-8")
 
 
+def _tile_settings() -> tuple[str, str, str]:
+    """Return the tile URL template, its attribution, and the CSP ``img-src`` origin.
+
+    ``NORDILITY_TILE_URL`` overrides the OpenStreetMap default; empty or ``off``
+    disables the basemap so the browser contacts no tile provider.
+    """
+    url = os.environ.get("NORDILITY_TILE_URL", DEFAULT_TILE_URL).strip()
+    if url.lower() in {"", "off"}:
+        return "", "", ""
+    parsed = urlsplit(url)
+    origin = f"https://{parsed.netloc.replace('{s}', '*')}"
+    if parsed.scheme != "https" or not re.fullmatch(
+        r"https://(\*\.)?[A-Za-z0-9.-]+(:\d+)?", origin
+    ):
+        raise ConfigurationError("NORDILITY_TILE_URL must be an HTTPS tile URL template or 'off'")
+    attribution = os.environ.get("NORDILITY_TILE_ATTRIBUTION", "").strip()
+    return url, attribution or DEFAULT_TILE_ATTRIBUTION, origin
+
+
 def make_handler(
     controller: NordilityWebController,
     *,
     actions_enabled: bool = False,
     trusted_origin: str | None = None,
 ) -> type[BaseHTTPRequestHandler]:
+    tile_url, tile_attribution, tile_origin = _tile_settings()
+    page = (
+        INDEX_HTML.replace("__TILE_URL__", html.escape(tile_url))
+        .replace("__TILE_ATTRIBUTION__", html.escape(tile_attribution))
+        .encode("utf-8")
+    )
+    # Leaflet swaps discarded tiles for an inline blank GIF, hence data:.
+    image_policy = f"img-src data: {tile_origin}; " if tile_origin else ""
+
     class NordilityWebHandler(BaseHTTPRequestHandler):
         server_version = "NordilityWeb/1.0"
 
@@ -895,9 +904,7 @@ def make_handler(
 
         def do_GET(self) -> None:  # noqa: N802
             if self.path == "/" or self.path == "/index.html":
-                self._send_bytes(
-                    HTTPStatus.OK, INDEX_HTML.encode("utf-8"), "text/html; charset=utf-8"
-                )
+                self._send_bytes(HTTPStatus.OK, page, "text/html; charset=utf-8")
                 return
             asset = self._asset()
             if asset is not None:
@@ -914,7 +921,7 @@ def make_handler(
             if self.path == "/" or self.path == "/index.html":
                 self._send_headers(
                     HTTPStatus.OK,
-                    len(INDEX_HTML.encode("utf-8")),
+                    len(page),
                     "text/html; charset=utf-8",
                 )
                 return
@@ -1033,7 +1040,7 @@ def make_handler(
                 "Content-Security-Policy",
                 f"default-src 'none'; style-src 'unsafe-inline' {assets}; "
                 f"script-src 'unsafe-inline' {assets}; connect-src 'self'; "
-                "base-uri 'none'; frame-ancestors 'none'",
+                f"{image_policy}base-uri 'none'; frame-ancestors 'none'",
             )
             self.end_headers()
 

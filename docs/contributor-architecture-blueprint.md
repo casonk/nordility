@@ -112,7 +112,7 @@ Each helper:
 - The routing protocol `196` tag is Nordility's rule-ownership boundary;
   verification and rollback reject or preserve rules with any other protocol.
 - Privileged web actions must use the protected Unix socket and exact Origin/Host checks; TCP listeners remain status-only.
-- The network map may expose approximate public egress metadata, but browser device coordinates must remain client-side and must never be requested without an explicit user action.
+- The network map may expose approximate public egress metadata, but browser device coordinates must not be posted to Nordility (the tile provider does learn the viewed area) and must never be requested without an explicit user action.
 - Root services execute the explicit root-owned `/opt/nordility` staging allowlist, never a user-writable checkout.
 - Installed root services require the Nord client to be authenticated
   separately and do not opt into the unstaged auto-pass/KeePass flow.
