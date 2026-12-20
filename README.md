@@ -264,6 +264,14 @@ Nordility host → NordVPN/direct-egress route. Coordinates remain in the page
 and are not posted back to Nordility. The text traffic path remains available
 when either location is unavailable.
 
+The map draws OpenStreetMap tiles with a vendored copy of Leaflet (refresh it
+with `scripts/vendor_leaflet.py`). Tile requests come from your browser and
+reveal the viewed area, including the area around a located device, and the
+page's origin (OpenStreetMap requires a `Referer`) to the tile provider. Set
+`NORDILITY_TILE_URL` to another HTTPS `{z}/{x}/{y}` template (credit it with
+`NORDILITY_TILE_ATTRIBUTION`), or to `off` to draw the route with no basemap.
+For the installed service, set these with `sudo systemctl edit nordility-web`.
+
 All three systemd installers stage an explicit Python-module allowlist at
 `/opt/nordility` with root ownership and non-writable modes. Root services never
 execute Python from the user-writable Git checkout.

@@ -36,7 +36,7 @@ package "Configuration + Core Client" as CORE_PANEL #F5F5F5 {
 
   rectangle "Web Control\nsrc/nordility/web.py\n- root:caddy Unix socket for actions\n- TCP is status-only\n- exact HTTPS Origin/Host + JSON\n- power / rotate / group select" as WEB #D5E8D4
 
-  rectangle "Geographic Network Graph\n- normalize public egress coordinates\n- connected egress is the VPN exit\n- browser location requires a click\n- device coordinates stay client-side\n- SVG map + text fallback" as MAP #D5E8D4
+  rectangle "Geographic Network Graph\n- normalize public egress coordinates\n- connected egress is the VPN exit\n- browser location requires a click\n- device coordinates are not posted to Nordility\n- vendored Leaflet + OSM tiles + text fallback" as MAP #D5E8D4
 
   rectangle "Group Pools\nFAST_GROUPS / FULL_GROUPS\n- underscore-separated names\n- fast/full selection" as GROUPS #D5E8D4
 

@@ -4,6 +4,8 @@ All notable changes to `nordility` are documented here.
 
 ## Unreleased
 
+- Replace the hand-drawn network map with an OpenStreetMap basemap (vendored Leaflet). The tile provider sees the viewed area and the page origin; set `NORDILITY_TILE_URL=off` to disable it.
+
 - Stop the WireGuard watcher from reporting permanent "routing drift": NordVPN moves the kernel `from all lookup local` rule to the watcher's reserved ip-rule priority while connected, which the exact-one-rule check counted as a conflict. The watcher now ignores that rule, so it no longer loops every interval refreshing handshakes and refusing the restore.
 
 - The Linux CLI backend now also accepts spaced group names (`United Kingdom`) and passes the underscored form (`United_Kingdom`) that the NordVPN CLI requires.

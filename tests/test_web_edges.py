@@ -226,7 +226,7 @@ class HandlerTests(unittest.TestCase):
             with self.subTest(path=path):
                 response, body = self.call("GET", path)
                 self.assertEqual(response.status, 200)
-                self.assertEqual(body, web.INDEX_HTML.encode())
+                self.assertIn(b"<h2>Network map</h2>", body)
                 self.assertEqual(response.getheader("Content-Type"), "text/html; charset=utf-8")
                 self.assertEqual(response.getheader("Content-Length"), str(len(body)))
                 self.assertEqual(response.getheader("Cache-Control"), "no-store")
@@ -239,7 +239,9 @@ class HandlerTests(unittest.TestCase):
 
         self.assertEqual(response.status, 200)
         self.assertIn('id="network-map"', page)
-        self.assertIn('id="map-route-layer"', page)
+        self.assertIn('src="/portfolio/leaflet.js"', page)
+        self.assertIn(f'data-tile-url="{web.DEFAULT_TILE_URL}"', page)
+        self.assertNotIn("__TILE_", page)
         self.assertIn('id="locate-device"', page)
         self.assertIn("navigator.geolocation.getCurrentPosition", page)
         self.assertIn("data.egress_location", page)
@@ -258,6 +260,31 @@ class HandlerTests(unittest.TestCase):
         csp = response.getheader("Content-Security-Policy")
         self.assertIn(f"script-src 'unsafe-inline' {ORIGIN}{web.PORTFOLIO_PREFIX};", csp)
         self.assertNotIn("'self'; connect", csp.replace("connect-src 'self'", ""))
+
+    def test_csp_allows_images_only_from_the_tile_origin(self) -> None:
+        response, _ = self.call("GET", "/")
+        csp = response.getheader("Content-Security-Policy")
+        self.assertIn("img-src data: https://tile.openstreetmap.org;", csp)
+
+    def test_tile_url_can_be_disabled_or_replaced(self) -> None:
+        with mock.patch.dict("os.environ", {"NORDILITY_TILE_URL": "off"}):
+            self.assertEqual(web._tile_settings(), ("", "", ""))
+            response, body = self.call("GET", "/")
+        self.assertNotIn("img-src", response.getheader("Content-Security-Policy"))
+        self.assertIn('data-tile-url=""', body.decode())
+
+        custom = "https://{s}.tiles.example/{z}/{x}/{y}.png"
+        with mock.patch.dict("os.environ", {"NORDILITY_TILE_URL": custom}):
+            self.assertEqual(web._tile_settings()[2], "https://*.tiles.example")
+
+    def test_tile_url_must_be_a_plain_https_template(self) -> None:
+        for bad in ("http://tiles.example/{z}", "https://a.example;script-src/{z}"):
+            with (
+                self.subTest(url=bad),
+                mock.patch.dict("os.environ", {"NORDILITY_TILE_URL": bad}),
+                self.assertRaises(web.ConfigurationError),
+            ):
+                web._tile_settings()
 
     def test_portfolio_assets_are_served_with_their_types(self) -> None:
         for path, (text, ctype) in web.PORTFOLIO_ASSETS.items():
