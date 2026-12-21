@@ -245,6 +245,8 @@ class HandlerTests(unittest.TestCase):
         self.assertIn('id="locate-device"', page)
         self.assertIn("navigator.geolocation.getCurrentPosition", page)
         self.assertIn("data.egress_location", page)
+        self.assertIn("error.code === 1", page)
+        self.assertIn("Location Services", page)
         self.assertIn('class="primary action-button"', page)
 
     def test_csp_allows_only_self_or_the_trusted_origin_asset_path(self) -> None:

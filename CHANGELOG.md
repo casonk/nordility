@@ -4,6 +4,8 @@ All notable changes to `nordility` are documented here.
 
 ## Unreleased
 
+- Explain a denied **Locate this device** request: the note now points at the browser's site permission and the system Location Services setting, which blocks Safari without ever prompting.
+
 - Replace the hand-drawn network map with an OpenStreetMap basemap (vendored Leaflet). The tile provider sees the viewed area and the page origin; set `NORDILITY_TILE_URL=off` to disable it.
 
 - Stop the WireGuard watcher from reporting permanent "routing drift": NordVPN moves the kernel `from all lookup local` rule to the watcher's reserved ip-rule priority while connected, which the exact-one-rule check counted as a conflict. The watcher now ignores that rule, so it no longer loops every interval refreshing handshakes and refusing the restore.
