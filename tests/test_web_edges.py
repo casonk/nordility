@@ -240,8 +240,9 @@ class HandlerTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         self.assertIn('id="network-map"', page)
         self.assertIn('src="/portfolio/leaflet.js"', page)
-        self.assertIn(f'data-tile-url="{web.DEFAULT_TILE_URL}"', page)
-        self.assertNotIn("__TILE_", page)
+        self.assertIn("data-map-layers=", page)
+        self.assertIn('id="map-base"', page)
+        self.assertNotIn("__MAP_LAYERS__", page)
         self.assertIn('id="locate-device"', page)
         self.assertIn("navigator.geolocation.getCurrentPosition", page)
         self.assertIn("data.egress_location", page)
@@ -263,21 +264,44 @@ class HandlerTests(unittest.TestCase):
         self.assertIn(f"script-src 'unsafe-inline' {ORIGIN}{web.PORTFOLIO_PREFIX};", csp)
         self.assertNotIn("'self'; connect", csp.replace("connect-src 'self'", ""))
 
-    def test_csp_allows_images_only_from_the_tile_origin(self) -> None:
+    def test_csp_allows_images_only_from_the_map_style_origins(self) -> None:
         response, _ = self.call("GET", "/")
         csp = response.getheader("Content-Security-Policy")
-        self.assertIn("img-src data: https://tile.openstreetmap.org;", csp)
+        for origin in (
+            "https://tile.openstreetmap.org",
+            "https://*.basemaps.cartocdn.com",
+            "https://server.arcgisonline.com",
+            "https://*.tile.opentopomap.org",
+            "https://*.tiles.openrailwaymap.org",
+        ):
+            self.assertIn(origin, csp)
+        self.assertRegex(csp, r"img-src data: [^;]*;")
+
+    def test_map_styles_offer_light_dark_satellite_and_a_transit_overlay(self) -> None:
+        layers, _ = web._map_layers()
+        self.assertEqual(
+            [base["id"] for base in layers["bases"]],
+            ["osm", "light", "dark", "satellite", "terrain"],
+        )
+        self.assertEqual([overlay["id"] for overlay in layers["overlays"]], ["transit"])
+        for layer in layers["bases"] + layers["overlays"]:
+            self.assertTrue(layer["url"].startswith("https://"))
+            self.assertTrue(layer["attribution"])
 
     def test_tile_url_can_be_disabled_or_replaced(self) -> None:
         with mock.patch.dict("os.environ", {"NORDILITY_TILE_URL": "off"}):
-            self.assertEqual(web._tile_settings(), ("", "", ""))
+            self.assertEqual(web._map_layers(), ({"bases": [], "overlays": []}, ()))
             response, body = self.call("GET", "/")
         self.assertNotIn("img-src", response.getheader("Content-Security-Policy"))
-        self.assertIn('data-tile-url=""', body.decode())
+        self.assertIn("&quot;bases&quot;: []", body.decode())
 
         custom = "https://{s}.tiles.example/{z}/{x}/{y}.png"
         with mock.patch.dict("os.environ", {"NORDILITY_TILE_URL": custom}):
-            self.assertEqual(web._tile_settings()[2], "https://*.tiles.example")
+            layers, origins = web._map_layers()
+        self.assertIn("https://*.tiles.example", origins)
+        self.assertNotIn("https://tile.openstreetmap.org", origins)
+        self.assertEqual(layers["bases"][0]["url"], custom)
+        self.assertEqual(layers["bases"][0]["label"], "Custom")
 
     def test_tile_url_must_be_a_plain_https_template(self) -> None:
         for bad in ("http://tiles.example/{z}", "https://a.example;script-src/{z}"):
@@ -286,7 +310,7 @@ class HandlerTests(unittest.TestCase):
                 mock.patch.dict("os.environ", {"NORDILITY_TILE_URL": bad}),
                 self.assertRaises(web.ConfigurationError),
             ):
-                web._tile_settings()
+                web._map_layers()
 
     def test_portfolio_assets_are_served_with_their_types(self) -> None:
         for path, (text, ctype) in web.PORTFOLIO_ASSETS.items():

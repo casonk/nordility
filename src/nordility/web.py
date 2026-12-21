@@ -50,6 +50,54 @@ _PUBLIC_INFO_TTL = 60.0
 _PUBLIC_INFO_URL = "https://ipinfo.io/json"
 DEFAULT_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 DEFAULT_TILE_ATTRIBUTION = "&copy; OpenStreetMap contributors"
+_CARTO_ATTRIBUTION = "&copy; OpenStreetMap contributors &copy; CARTO"
+# Selectable map styles. Every entry is a keyless public tile service; the viewer's browser
+# contacts only the provider of the style it is showing (and only its origin is in the CSP).
+MAP_BASES: tuple[dict[str, Any], ...] = (
+    {
+        "id": "osm",
+        "label": "OpenStreetMap",
+        "url": DEFAULT_TILE_URL,
+        "attribution": DEFAULT_TILE_ATTRIBUTION,
+    },
+    {
+        "id": "light",
+        "label": "Light",
+        "url": "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
+        "attribution": _CARTO_ATTRIBUTION,
+        "options": {"subdomains": "abcd"},
+    },
+    {
+        "id": "dark",
+        "label": "Dark",
+        "url": "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+        "attribution": _CARTO_ATTRIBUTION,
+        "options": {"subdomains": "abcd"},
+    },
+    {
+        "id": "satellite",
+        "label": "Satellite",
+        "url": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        "attribution": "Imagery &copy; Esri, Maxar, Earthstar Geographics",
+    },
+    {
+        "id": "terrain",
+        "label": "Terrain",
+        "url": "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+        "attribution": "&copy; OpenStreetMap contributors, SRTM | &copy; OpenTopoMap (CC-BY-SA)",
+        "options": {"subdomains": "abc", "maxNativeZoom": 17},
+    },
+)
+# Transparent layers drawn over the selected style.
+MAP_OVERLAYS: tuple[dict[str, Any], ...] = (
+    {
+        "id": "transit",
+        "label": "Rail transit",
+        "url": "https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png",
+        "attribution": "&copy; OpenRailwayMap, &copy; OpenStreetMap contributors",
+        "options": {"subdomains": "abc"},
+    },
+)
 
 
 def _coordinate(value: object, *, minimum: float, maximum: float) -> float | None:
@@ -255,6 +303,9 @@ INDEX_HTML = """<!doctype html>
       margin-bottom: 10px;
     }
     .map-heading h2 { margin: 0; }
+    .map-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+    .map-tools select { width: auto; min-height: 36px; }
+    .map-tools label { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; }
     .map-heading button { width: auto; min-height: 36px; padding: 0 12px; }
     .network-map {
       /* isolate keeps Leaflet's pane z-indexes below the portfolio top bar. */
@@ -340,6 +391,8 @@ INDEX_HTML = """<!doctype html>
       .row { flex-direction: column; }
       .map-heading { align-items: stretch; flex-direction: column; }
       .map-heading button { width: 100%; }
+      .map-tools { flex-direction: column; align-items: stretch; }
+      .map-tools select { width: 100%; }
       .network-map { height: 260px; }
     }
   </style>
@@ -398,10 +451,14 @@ INDEX_HTML = """<!doctype html>
     <section>
       <div class="map-heading">
         <h2>Network map</h2>
-        <button id="locate-device" type="button">Locate this device</button>
+        <div class="map-tools">
+          <select id="map-base" aria-label="Map style" hidden></select>
+          <span id="map-overlays"></span>
+          <button id="locate-device" type="button">Locate this device</button>
+        </div>
       </div>
       <div class="network-map" id="network-map" role="region" aria-label="Geographic network path"
-        data-tile-url="__TILE_URL__" data-tile-attribution="__TILE_ATTRIBUTION__"></div>
+        data-map-layers="__MAP_LAYERS__"></div>
       <p class="map-note" id="map-note">Loading approximate public egress location…</p>
     </section>
 
@@ -462,16 +519,68 @@ INDEX_HTML = """<!doctype html>
       // Both locations are approximate, so street-level zoom would only mislead.
       map = L.map(mapElement, {maxZoom: 12, scrollWheelZoom: false, worldCopyJump: true});
       map.setView([25, 0], 1);
-      const tileUrl = mapElement.dataset.tileUrl;
-      if (tileUrl) {
-        // OpenStreetMap refuses tile requests without a Referer; send the origin only.
-        L.tileLayer(tileUrl, {
-          attribution: mapElement.dataset.tileAttribution,
-          referrerPolicy: "origin"
-        }).addTo(map);
-      }
+      initBasemaps();
       mapLayer = L.layerGroup().addTo(map);
       return map;
+    }
+
+    function initBasemaps() {
+      let config = {bases: [], overlays: []};
+      try { config = JSON.parse(mapElement.dataset.mapLayers || "{}"); } catch (error) { /* no basemap */ }
+      const bases = config.bases || [];
+      const overlays = config.overlays || [];
+      if (!bases.length) return;
+      let saved = {};
+      try { saved = JSON.parse(localStorage.getItem("nordility.map") || "{}"); } catch (error) { /* ignore */ }
+      const make = (def, zIndex) => L.tileLayer(def.url, Object.assign({
+        attribution: def.attribution,
+        // OpenStreetMap refuses tile requests without a Referer; send the origin only.
+        referrerPolicy: "origin",
+        zIndex: zIndex
+      }, def.options || {}));
+      const baseLayers = {};
+      const overlayLayers = {};
+      const state = {
+        base: bases.some((b) => b.id === saved.base) ? saved.base : bases[0].id,
+        overlays: (saved.overlays || []).filter((id) => overlays.some((o) => o.id === id))
+      };
+      const save = () => {
+        try { localStorage.setItem("nordility.map", JSON.stringify(state)); } catch (error) { /* ignore */ }
+      };
+      const select = $("map-base");
+      bases.forEach((def) => {
+        baseLayers[def.id] = make(def, 1);
+        select.add(new Option(def.label, def.id));
+      });
+      select.value = state.base;
+      select.hidden = bases.length < 2;
+      baseLayers[state.base].addTo(map);
+      select.addEventListener("change", () => {
+        map.removeLayer(baseLayers[state.base]);
+        state.base = select.value;
+        baseLayers[state.base].addTo(map);
+        save();
+      });
+      overlays.forEach((def) => {
+        overlayLayers[def.id] = make(def, 10);
+        const label = document.createElement("label");
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.checked = state.overlays.includes(def.id);
+        if (box.checked) overlayLayers[def.id].addTo(map);
+        box.addEventListener("change", () => {
+          if (box.checked) {
+            overlayLayers[def.id].addTo(map);
+            state.overlays.push(def.id);
+          } else {
+            map.removeLayer(overlayLayers[def.id]);
+            state.overlays = state.overlays.filter((id) => id !== def.id);
+          }
+          save();
+        });
+        label.append(box, " " + def.label);
+        $("map-overlays").append(label);
+      });
     }
 
     function mapPoint(location) {
@@ -867,23 +976,36 @@ def _json_bytes(data: dict[str, Any]) -> bytes:
     return json.dumps(data, sort_keys=True).encode("utf-8")
 
 
-def _tile_settings() -> tuple[str, str, str]:
-    """Return the tile URL template, its attribution, and the CSP ``img-src`` origin.
-
-    ``NORDILITY_TILE_URL`` overrides the OpenStreetMap default; empty or ``off``
-    disables the basemap so the browser contacts no tile provider.
-    """
-    url = os.environ.get("NORDILITY_TILE_URL", DEFAULT_TILE_URL).strip()
-    if url.lower() in {"", "off"}:
-        return "", "", ""
+def _tile_origin(url: str) -> str:
+    """Return the CSP ``img-src`` origin for a tile URL template, or raise."""
     parsed = urlsplit(url)
     origin = f"https://{parsed.netloc.replace('{s}', '*')}"
     if parsed.scheme != "https" or not re.fullmatch(
         r"https://(\*\.)?[A-Za-z0-9.-]+(:\d+)?", origin
     ):
         raise ConfigurationError("NORDILITY_TILE_URL must be an HTTPS tile URL template or 'off'")
-    attribution = os.environ.get("NORDILITY_TILE_ATTRIBUTION", "").strip()
-    return url, attribution or DEFAULT_TILE_ATTRIBUTION, origin
+    return origin
+
+
+def _map_layers() -> tuple[dict[str, Any], tuple[str, ...]]:
+    """Return the selectable map styles and the CSP ``img-src`` origins they need.
+
+    ``NORDILITY_TILE_URL`` replaces the OpenStreetMap style (credit it with
+    ``NORDILITY_TILE_ATTRIBUTION``); empty or ``off`` disables every basemap and overlay so
+    the browser contacts no tile provider.
+    """
+    url = os.environ.get("NORDILITY_TILE_URL", DEFAULT_TILE_URL).strip()
+    if url.lower() in {"", "off"}:
+        return {"bases": [], "overlays": []}, ()
+    bases = [dict(base) for base in MAP_BASES]
+    if url != DEFAULT_TILE_URL:
+        attribution = os.environ.get("NORDILITY_TILE_ATTRIBUTION", "").strip()
+        bases[0].update(
+            label="Custom", url=url, attribution=attribution or DEFAULT_TILE_ATTRIBUTION
+        )
+    overlays = [dict(overlay) for overlay in MAP_OVERLAYS]
+    origins = tuple(dict.fromkeys(_tile_origin(layer["url"]) for layer in bases + overlays))
+    return {"bases": bases, "overlays": overlays}, origins
 
 
 def make_handler(
@@ -892,14 +1014,12 @@ def make_handler(
     actions_enabled: bool = False,
     trusted_origin: str | None = None,
 ) -> type[BaseHTTPRequestHandler]:
-    tile_url, tile_attribution, tile_origin = _tile_settings()
-    page = (
-        INDEX_HTML.replace("__TILE_URL__", html.escape(tile_url))
-        .replace("__TILE_ATTRIBUTION__", html.escape(tile_attribution))
-        .encode("utf-8")
-    )
+    map_layers, tile_origins = _map_layers()
+    page = INDEX_HTML.replace(
+        "__MAP_LAYERS__", html.escape(json.dumps(map_layers, sort_keys=True))
+    ).encode("utf-8")
     # Leaflet swaps discarded tiles for an inline blank GIF, hence data:.
-    image_policy = f"img-src data: {tile_origin}; " if tile_origin else ""
+    image_policy = f"img-src data: {' '.join(tile_origins)}; " if tile_origins else ""
 
     class NordilityWebHandler(BaseHTTPRequestHandler):
         server_version = "NordilityWeb/1.0"
