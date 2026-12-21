@@ -666,7 +666,13 @@ INDEX_HTML = """<!doctype html>
           deviceLocation = {latitude: position.coords.latitude, longitude: position.coords.longitude};
           refresh().catch((error) => { $("map-note").textContent = error.message; });
         },
-        (error) => { $("map-note").textContent = "Device location was not available: " + error.message; },
+        (error) => {
+          // PERMISSION_DENIED is reported the same way whether the site was blocked or the OS
+          // refused the browser (e.g. Safari with Location Services off, which never prompts).
+          $("map-note").textContent = error.code === 1
+            ? "Device location was denied. Allow location for this site in the browser, and make sure the system Location Services setting permits this browser (on iPhone/iPad/Mac: Privacy & Security → Location Services → Safari Websites)."
+            : "Device location was not available: " + error.message;
+        },
         {enableHighAccuracy: false, maximumAge: 300000, timeout: 10000}
       );
     });
