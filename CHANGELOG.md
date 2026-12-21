@@ -4,6 +4,8 @@ All notable changes to `nordility` are documented here.
 
 ## Unreleased
 
+- Add a map style picker (OpenStreetMap, Light, Dark, Satellite, Terrain) and a rail-transit overlay to the network map, remembered per browser. Each style adds only its provider's origin to the image policy; `NORDILITY_TILE_URL=off` still removes every tile provider.
+
 - Explain a denied **Locate this device** request: the note now points at the browser's site permission and the system Location Services setting, which blocks Safari without ever prompting.
 
 - Replace the hand-drawn network map with an OpenStreetMap basemap (vendored Leaflet). The tile provider sees the viewed area and the page origin; set `NORDILITY_TILE_URL=off` to disable it.
