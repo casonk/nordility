@@ -50,7 +50,9 @@ _PUBLIC_INFO_TTL = 60.0
 _PUBLIC_INFO_URL = "https://ipinfo.io/json"
 DEFAULT_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 DEFAULT_TILE_ATTRIBUTION = "&copy; OpenStreetMap contributors"
-_CARTO_ATTRIBUTION = "&copy; OpenStreetMap contributors &copy; CARTO"
+_ESRI_CANVAS_ATTRIBUTION = (
+    "Esri, HERE, Garmin, &copy; OpenStreetMap contributors, and the GIS user community"
+)
 # Selectable map styles. Every entry is a keyless public tile service; the viewer's browser
 # contacts only the provider of the style it is showing (and only its origin is in the CSP).
 MAP_BASES: tuple[dict[str, Any], ...] = (
@@ -63,16 +65,14 @@ MAP_BASES: tuple[dict[str, Any], ...] = (
     {
         "id": "light",
         "label": "Light",
-        "url": "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
-        "attribution": _CARTO_ATTRIBUTION,
-        "options": {"subdomains": "abcd"},
+        "url": "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+        "attribution": _ESRI_CANVAS_ATTRIBUTION,
     },
     {
         "id": "dark",
         "label": "Dark",
-        "url": "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-        "attribution": _CARTO_ATTRIBUTION,
-        "options": {"subdomains": "abcd"},
+        "url": "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+        "attribution": _ESRI_CANVAS_ATTRIBUTION,
     },
     {
         "id": "satellite",
