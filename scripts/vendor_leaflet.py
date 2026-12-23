@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regenerate src/nordility/leaflet_assets.py from a vendored Leaflet directory.
 
-    scripts/vendor_leaflet.py [DIR]    DIR defaults to locility's copy next door
+    scripts/vendor_leaflet.py DIR    DIR holds leaflet.css, leaflet.js and LICENSE
 
 The web service serves these as root-owned code, the same way it serves the portfolio theme,
 so the control page never loads a script from a CDN or a user-writable directory.
@@ -17,8 +17,10 @@ NAMES = {"LEAFLET_CSS": "leaflet.css", "LEAFLET_JS": "leaflet.js", "LEAFLET_LICE
 
 
 def main() -> int:
-    default = REPO.parent / "locility" / "src" / "locility" / "static" / "vendor" / "leaflet"
-    source = Path(sys.argv[1]) if len(sys.argv) > 1 else default
+    if len(sys.argv) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    source = Path(sys.argv[1])
     lines = [
         '"""Leaflet (BSD-2-Clause), vendored for the network map (do not edit).',
         "",
