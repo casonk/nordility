@@ -42,3 +42,12 @@ jobs:
       coverage-source: nordility
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  # Wheel and sdist of this commit, built only when the packaged files changed.
+  build:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.groups).install
+    uses: casonk/.github/.github/workflows/python-build.yml@main
+    with:
+      runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-latest' }}
+      retention-days: 14
