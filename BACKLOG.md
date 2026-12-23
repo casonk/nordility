@@ -18,6 +18,10 @@ Mark items `[x]` when complete and move them to Done.
   is filed once for the whole portfolio from traction-control's backlog; mark
   this done when an old hash returns 404 here. Never push an old clone's
   history back.
+  Reproduced 2026-12-23: old trailer commits are still served through `refs/pull/*`.
+  3 commit(s) on `main` dated after the rewrite (newest 2026-11-10) also carry
+  trailers. **Requires human:** file the portfolio-wide GitHub Support purge request, and decide
+  whether to rewrite `main` again to drop the newer trailers.
 
 ## In Progress
 
