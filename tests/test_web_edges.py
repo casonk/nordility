@@ -269,7 +269,6 @@ class HandlerTests(unittest.TestCase):
         csp = response.getheader("Content-Security-Policy")
         for origin in (
             "https://tile.openstreetmap.org",
-            "https://*.basemaps.cartocdn.com",
             "https://server.arcgisonline.com",
             "https://*.tile.opentopomap.org",
             "https://*.tiles.openrailwaymap.org",
@@ -287,6 +286,10 @@ class HandlerTests(unittest.TestCase):
         for layer in layers["bases"] + layers["overlays"]:
             self.assertTrue(layer["url"].startswith("https://"))
             self.assertTrue(layer["attribution"])
+        by_id = {layer["id"]: layer for layer in layers["bases"]}
+        self.assertIn("/Canvas/World_Light_Gray_Base/", by_id["light"]["url"])
+        self.assertIn("/Canvas/World_Dark_Gray_Base/", by_id["dark"]["url"])
+        self.assertNotIn("cartocdn.com", json.dumps(layers))
 
     def test_tile_url_can_be_disabled_or_replaced(self) -> None:
         with mock.patch.dict("os.environ", {"NORDILITY_TILE_URL": "off"}):

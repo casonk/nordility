@@ -266,7 +266,7 @@ when either location is unavailable.
 
 The map draws tiles with a vendored copy of Leaflet (refresh it with
 `scripts/vendor_leaflet.py`). A style picker next to **Locate this device**
-switches between OpenStreetMap, Light and Dark (CARTO), Satellite (Esri imagery)
+switches between OpenStreetMap, Light and Dark (Esri canvas), Satellite (Esri imagery)
 and Terrain (OpenTopoMap), and a checkbox overlays rail transit
 (OpenRailwayMap). The choice is remembered in the browser only. Tile requests
 come from your browser and reveal the viewed area, including the area around a
