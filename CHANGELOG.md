@@ -4,6 +4,7 @@ All notable changes to `nordility` are documented here.
 
 ## Unreleased
 
+- Web pages are wider on desktop: the portfolio content width is now 90rem (was 70rem).
 - Web pages use the portfolio's one content width (70rem), so pages line up with each other on desktop.
 - CI uploads the wheel and sdist (kept 14 days) when the packaged files change.
 

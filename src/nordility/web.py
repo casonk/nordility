@@ -183,7 +183,7 @@ INDEX_HTML = """<!doctype html>
       color: var(--text);
     }
     main {
-      width: min(70rem, 100%);
+      width: min(90rem, 100%);
       margin: 0 auto;
       padding: 16px;
     }
