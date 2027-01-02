@@ -513,14 +513,21 @@ INDEX_HTML = """<!doctype html>
     let map = null;
     let mapLayer = null;
     let drawnMap = "";
+    let plotted = null;
+    const drawnWorlds = new Set();
 
     function initMap() {
       if (map || !window.L) return map;
       // Both locations are approximate, so street-level zoom would only mislead.
-      map = L.map(mapElement, {maxZoom: 12, scrollWheelZoom: false, worldCopyJump: true});
+      map = L.map(mapElement, {
+        maxZoom: 12, scrollWheelZoom: false, worldCopyJump: true,
+        // Draw well past the edges, or dots and the route vanish while dragging or zooming.
+        renderer: L.svg({padding: 1})
+      });
       map.setView([25, 0], 1);
       initBasemaps();
       mapLayer = L.layerGroup().addTo(map);
+      map.on("move", drawWorlds);
       return map;
     }
 
@@ -588,10 +595,30 @@ INDEX_HTML = """<!doctype html>
       return [location.latitude, location.longitude];
     }
 
+    // The tiles repeat sideways, so repeat the route on every copy of the world in view.
+    function drawWorlds() {
+      if (!plotted) return;
+      const bounds = map.getBounds();
+      const first = Math.floor((bounds.getWest() - plotted.exit[1]) / 360) - 1;
+      const last = Math.ceil((bounds.getEast() - plotted.exit[1]) / 360) + 1;
+      // Only add copies that are missing: redrawing them all makes the labels flicker.
+      for (let world = first; world <= last; world += 1) {
+        if (drawnWorlds.has(world)) continue;
+        drawnWorlds.add(world);
+        const shift = (point) => [point[0], point[1] + world * 360];
+        if (plotted.source) {
+          L.polyline([shift(plotted.source), shift(plotted.exit)], {weight: 3, className: "map-route"}).addTo(mapLayer);
+          drawNode(shift(plotted.source), "map-node-source", "This device", "bottom");
+        }
+        drawNode(shift(plotted.exit), "map-node-exit", plotted.exitName, "top");
+      }
+    }
+
     function drawNode(point, className, label, direction) {
-      L.circleMarker(point, {radius: 8, weight: 3, className: "map-node " + className})
-        .bindTooltip(label, {permanent: true, direction, offset: [0, direction === "top" ? -8 : 8]})
-        .addTo(mapLayer);
+      L.circleMarker(point, {radius: 8, weight: 3, className: "map-node " + className}).addTo(mapLayer);
+      // A layer of its own: Leaflet holds back a marker's bound tooltip while the map is being dragged.
+      L.tooltip({permanent: true, direction, offset: [0, direction === "top" ? -8 : 8]})
+        .setLatLng(point).setContent(label).addTo(mapLayer);
     }
 
     function renderMap(egress) {
@@ -608,18 +635,19 @@ INDEX_HTML = """<!doctype html>
       if (key !== drawnMap) {
         drawnMap = key;
         mapLayer.clearLayers();
+        plotted = null;
+        drawnWorlds.clear();
         if (exitPoint) {
           if (sourcePoint) {
             // Take the short way around the antimeridian.
             if (sourcePoint[1] - exitPoint[1] > 180) sourcePoint[1] -= 360;
             if (exitPoint[1] - sourcePoint[1] > 180) sourcePoint[1] += 360;
-            L.polyline([sourcePoint, exitPoint], {weight: 3, className: "map-route"}).addTo(mapLayer);
-            drawNode(sourcePoint, "map-node-source", "This device", "bottom");
             map.fitBounds([sourcePoint, exitPoint], {padding: [48, 48], maxZoom: 8});
           } else {
             map.setView(exitPoint, 5);
           }
-          drawNode(exitPoint, "map-node-exit", exitName, "top");
+          plotted = {source: sourcePoint, exit: exitPoint, exitName};
+          drawWorlds();
         }
       }
 
